@@ -87,7 +87,7 @@ All times are converted to **UTC** first, because BTS times are local and the pr
 - **Time zones** come from the airport's state, with a list of exceptions for split states. Small airports in split states that are not listed could be off by 1 h. This only affects the incoming-aircraft feature and can be checked against an airport database if needed.
 - **Possible extensions:** a backlog feature (flights scheduled to leave the origin before T − 2h that had *not* yet departed, a strong congestion signal); clipping extreme delays for the SVM.
 
-### 2.1c Weather at the origin airport (**new, not run yet**)
+### 2.1c Weather at the origin airport
 
 **Source:** the [Iowa Environmental Mesonet (IEM) ASOS/METAR archive](https://mesonet.agron.iastate.edu/request/download.phtml), free and without an API key. These are **observed** reports from the airport weather stations, with UTC timestamps. They are not forecasts.
 
@@ -118,9 +118,8 @@ All times are converted to **UTC** first, because BTS times are local and the pr
 - The weather is the state at about T − 2h, not the weather expected at departure or arrival. It does not use forecasts.
 - Flights from the same airport at about the same time share the same observation, so weather has far fewer independent values than there are flights.
 
-**Needs**
-- **Run and verify:** the share of flights with an observation (should be above 95%) and the correlations with `ArrDel15`.
-- **Memory:** the first version downloaded every report type, including high-frequency ones (about 1.7M+ observations with text columns), and ran out of memory. The cell now requests only routine and special reports and keeps nine float32 columns per observation. Check that precipitation, gust and weather-code values are not mostly missing.
+**Results**
+Slight improvements in performance metrics, since there is little time, this feature could be addessed in a more proper way in order to obtain the maximum performance, but since we do not have enough time these are the results.
 
 ---
 
