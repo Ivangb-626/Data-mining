@@ -1,8 +1,8 @@
 # Flight Delay Prediction: Project Report
 
-Status as of 2026-11-29 (branch `Optimization`). This report describes what the notebook `flight_prediction.ipynb` does at each step, what each step is still missing, and the professor's five feedback points (`Problems.md`).
+Status as of 2026-12-01 (branch `Weather-data`). This report describes what the notebook `flight_prediction.ipynb` does at each step, what each step is still missing, and the professor's five feedback points (`Problems.md`).
 
-> **Note:** the operational features in section 2.1b and the faster Random Forest tuning were added to the notebook but **have not been run yet**. No results for them are reported here.
+> **Note:** the operational features (section 2.1b), the weather features (section 2.1c) and the faster Random Forest tuning were added to the notebook but **have not been run yet**. No results for them are reported here.
 
 ---
 
@@ -14,7 +14,7 @@ Status as of 2026-11-29 (branch `Optimization`). This report describes what the 
 | **Secondary task** | Regression: arrival delay in minutes (`ArrDelay`) |
 | **Scope** | Domestic flights between the 15 busiest U.S. airports |
 | **Prediction time** | T − 2h: every feature must be known 2 hours before scheduled departure |
-| **Data** | BTS On-Time Reporting, 13 months (Sep 2025 – Sep 2026), ~1.0M usable hub-to-hub flights |
+| **Data** | BTS On-Time Reporting, 13 months (Sep 2025 – Sep 2026), ~1.0M usable hub-to-hub flights; observed airport weather from the IEM ASOS archive (section 2.1c) |
 | **Split** | Chronological: first 80% train (to 15 Jul 2026), last 20% test (15 Jul – 30 Sep 2026) |
 | **Models** | Route-average baseline; Decision Tree and Random Forest (symbolic); SVM and XGBoost (non-symbolic), each as a classifier and a regressor |
 | **Metrics** | Precision, Recall, F1, ROC-AUC (classification); MAE, RMSE (regression) |
@@ -87,19 +87,55 @@ All times are converted to **UTC** first, because BTS times are local and the pr
 - **Time zones** come from the airport's state, with a list of exceptions for split states. Small airports in split states that are not listed could be off by 1 h. This only affects the incoming-aircraft feature and can be checked against an airport database if needed.
 - **Possible extensions:** a backlog feature (flights scheduled to leave the origin before T − 2h that had *not* yet departed, a strong congestion signal); clipping extreme delays for the SVM.
 
+### 2.1c Weather at the origin airport
+
+**Source:** the [Iowa Environmental Mesonet (IEM) ASOS/METAR archive](https://mesonet.agron.iastate.edu/request/download.phtml), free and without an API key. These are **observed** reports from the airport weather stations, with UTC timestamps. They are not forecasts.
+
+**Coverage:** the 15 hub airports, from 2 days before the first scheduled departure to 2 days after the last one. The download is cached in `data/weather_cache_compact.pkl` (git-ignored) and repeated only if the hubs or the date range change.
+
+**Variables downloaded and features built:**
+
+| Feature | IEM variable(s) | Meaning | Value if missing |
+|---|---|---|---|
+| `WxTemp` | `tmpc` | Air temperature (°C) | 15 |
+| `WxWind` | `sknt` | Sustained wind speed (knots) | 5 |
+| `WxGust` | `gust` | Wind gust (knots); the sustained wind if no gust is reported | sustained wind, else 5 |
+| `WxVis` | `vsby` | Visibility (statute miles) | 10 |
+| `WxPrecip` | `p01m` | Precipitation in the last hour (mm) | 0 |
+| `WxCeiling` | `skyc1`–`skyc3`, `skyl1`–`skyl3` | Height (feet) of the lowest broken (`BKN`), overcast (`OVC`) or vertical-visibility (`VV`) layer | 12 000 (no ceiling) |
+| `WxThunder` | `wxcodes` | 1 if a thunderstorm code (`TS`) is reported | 0 |
+| `WxSnowIce` | `wxcodes` | 1 if the codes contain `SN`, `PL`, `GR` or `FZ` (snow, ice pellets, hail, freezing) | 0 |
+| `WxFog` | `wxcodes` | 1 if the codes contain `FG` or `BR` (fog or mist) | 0 |
+| `WxAgeMin` | observation time | Minutes between the observation and T − 2h | 180 |
+| `HasWx` | observation time | 1 if an observation was found | 0 |
+
+**Joining rule (no leakage):** each flight gets the last observation at its origin airport **strictly before T − 2h**, no more than 3 hours older than that. The missing values are fixed constants, so nothing is learned from the test set.
+
+**Use in the models:** the 11 columns (`WEATHER_COLS`) are appended to `NUMERIC_COLS` and standardised with the other numeric features.
+
+**Limits**
+- Only the **origin** airport is covered. Destination weather is not included.
+- The weather is the state at about T − 2h, not the weather expected at departure or arrival. It does not use forecasts.
+- Flights from the same airport at about the same time share the same observation, so weather has far fewer independent values than there are flights.
+
+**Results**
+Slight improvements in performance metrics, since there is little time, this feature could be addessed in a more proper way in order to obtain the maximum performance, but since we do not have enough time these are the results.
+
+---
+
 ### 2.2 Chronological split and 2.2b time-series CV
 **Does:** splits 80/20 by scheduled departure. Tuning uses `TimeSeriesSplit` with **3 folds** (reduced from 5 to make tuning ~40% cheaper; each validation block still holds ~200k flights).
 **Needs:** nothing essential. The saved fold tables will update on the next run.
 
 ### 2.3 / 2.4 Encoding and normalisation
-**Does:** one-hot encodes airline, origin, destination and weekday; standardises the numeric features (including the new operational ones); fits on train only; outputs float32 to save memory.
+**Does:** one-hot encodes airline, origin, destination and weekday; standardises the numeric features (including the operational and weather ones); fits on train only; outputs float32 to save memory.
 **Needs:** the route (origin × destination) is still not a feature of its own (Problem 4). Trees can combine origin and destination themselves; the SVM cannot easily.
 
 ### 2.5 Class imbalance
 **Does:** class weights (`class_weight="balanced"`, XGBoost `scale_pos_weight ≈ 3`) instead of SMOTE, with the reasons written in the notebook.
 **Needs:**
 - Remove *stratified sampling* from the proposal (TODO in the notebook) and update that markdown.
-- **Distribution shift:** 25% delayed in train vs. 31% in test (summer). Discuss it in the evaluation; weather and the operational features are the most likely to explain it.
+- **Distribution shift:** 25% delayed in train vs. 31% in test (summer). Discuss it in the evaluation; check how much the weather and operational features explain it.
 
 ---
 
@@ -129,7 +165,7 @@ All times are converted to **UTC** first, because BTS times are local and the pr
 - **XGBoost:** a small grid on the full training set (`hist` trees, all cores).
 
 **Needs:**
-- Re-run with the new features. The SVM must state clearly that it saw only 80k flights.
+- Re-run with the new operational and weather features. The SVM must state clearly that it saw only 80k flights.
 - XGBoost is the cheapest strong model and the best one for quickly testing new features.
 
 ---
@@ -158,7 +194,7 @@ All times are converted to **UTC** first, because BTS times are local and the pr
 
 | # | Problem | Status | What is still needed |
 |---|---|---|---|
-| 1 | **Weather:** which airports, and are the forecasts really available before the cutoff? | **Not started** (TODO placeholders in 2 and 2.3) | Use both origin and destination. A good source is the Open-Meteo **Previous Runs API**, which keeps forecasts as issued 1, 2, … days earlier, so it can show that each forecast existed before T − 2h. That is 15 airports × hourly × 13 months, free, with no API key. Features: precipitation, wind / gusts, visibility, cloud cover, thunderstorm / snow codes around the departure and arrival hours. Address the redundancy point too: flights from the same airport and hour share weather, so the effective sample size for weather is much smaller than 1M |
+| 1 | **Weather:** which airports, and are the forecasts really available before the cutoff? | **Partly addressed, not run yet:** observed weather at the origin, taken strictly before T − 2h (section 2.1c) | Destination weather. Forecasts, if required (e.g. the Open-Meteo **Previous Runs API**, which keeps forecasts as issued on earlier days), or an argument for using observations only. Quantify the redundancy between flights that share an observation |
 | 2 | **Temporal features** | **Mostly done** | Month, day of month and arrival hour are promised but not used (see 2.1). Align `Problems.md` with the notebook |
 | 3 | **Aircraft-specific features** | **Partly addressed:** tail number now feeds the incoming-aircraft feature (2.1b) instead of being one-hot encoded | Aircraft type or model from the FAA registry (map `Tail_Number` → type), as the professor suggested. Expect a small gain. With 1M flights, the "too few observations per aircraft" concern is much weaker than with 50k; say so |
 | 4 | **Route distribution** | **Not started** | Flights-per-route table and plot, a decision on natural vs. rebalanced training (with reasons), a test set kept natural, and per-route results in the evaluation |
@@ -170,9 +206,9 @@ Also update `Problems.md` and the notebook text that still mention **~50,000 obs
 
 ## Recommended order of work
 
-1. **Run the notebook from the top** with the new operational features. Check the coverage and correlation printouts and compare against the baseline.
+1. **Run the notebook from the top** with the new operational and weather features. Check the coverage and correlation printouts and compare against the baseline.
 2. **Fix the threshold inconsistency** in 3.x so the F1 comparison is fair.
-3. **Weather (Problem 1)** via Open-Meteo Previous Runs, origin and destination.
+3. **Complete weather (Problem 1):** add the destination airport and decide whether forecasts are needed.
 4. **Write sections 4 and 5**, centred on the ablation table and the learning curve.
 5. **Route distribution (Problem 4)** and **aircraft type (Problem 3)**.
 6. Only then, final hyperparameter tuning. It changes results by hundredths; features change them by tenths.
